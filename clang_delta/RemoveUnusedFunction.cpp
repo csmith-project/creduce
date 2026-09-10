@@ -755,7 +755,27 @@ RemoveUnusedFunction::lookupFunctionDeclShallow(const DeclarationName &DName,
 }
 
 const FunctionDecl *RemoveUnusedFunction::getFunctionDeclFromSpecifier(
-        const DeclarationName &Name, const NestedNameSpecifier *NNS)
+        const DeclarationName &Name,
+#if LLVM_VERSION_MAJOR >= 22
+        NestedNameSpecifier NNS)
+{
+  const FunctionDecl *FD = NULL;
+  switch (NNS.getKind()) {
+  case NestedNameSpecifier::Kind::Namespace:
+    FD = lookupFunctionDeclShallow(Name,
+           NNS.getAsNamespaceAndPrefix().Namespace->getNamespace());
+    break;
+  case NestedNameSpecifier::Kind::Global:
+    FD = lookupFunctionDeclShallow(Name,
+                                   Context->getTranslationUnitDecl());
+    break;
+  default:
+    return NULL;
+  }
+  return FD;
+}
+#else
+        const NestedNameSpecifier *NNS)
 {
   const FunctionDecl *FD = NULL;
   switch (NNS->getKind()) {
@@ -776,6 +796,7 @@ const FunctionDecl *RemoveUnusedFunction::getFunctionDeclFromSpecifier(
   }
   return FD;
 }
+#endif
 
 void RemoveUnusedFunction::handleOneUsingDecl(const FunctionDecl *CurrentFD,
                                               const UsingDecl *UD)
@@ -784,7 +805,11 @@ void RemoveUnusedFunction::handleOneUsingDecl(const FunctionDecl *CurrentFD,
     return;
 
   VisitedUsingDecls.insert(UD);
+#if LLVM_VERSION_MAJOR >= 22
+  NestedNameSpecifier NNS = UD->getQualifier();
+#else
   const NestedNameSpecifier *NNS = UD->getQualifier();
+#endif
   if (!NNS)
     return;
   DeclarationName Name = UD->getUnderlyingDecl()->getDeclName();
@@ -843,7 +868,11 @@ void RemoveUnusedFunction::handleOneUnresolvedLookupExpr(
   if ((K != DeclarationName::CXXOperatorName) &&
       (K != DeclarationName::Identifier))
     return;
+#if LLVM_VERSION_MAJOR >= 22
+  NestedNameSpecifier NNS = E->getQualifier();
+#else
   const NestedNameSpecifier *NNS = E->getQualifier();
+#endif
   // we fail only if UE is invoked with some qualifier or
   // instantiation, e.g.:
   // namespace NS { template<typename T> void foo(T&) { } }

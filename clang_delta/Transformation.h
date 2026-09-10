@@ -250,7 +250,11 @@ protected:
           clang::DeclarationName &DName, const clang::DeclContext *Ctx);
 
   const clang::DeclContext *getDeclContextFromSpecifier(
+#if LLVM_VERSION_MAJOR >= 22
+          clang::NestedNameSpecifier NNS);
+#else
           const clang::NestedNameSpecifier *NNS);
+#endif
 
   bool isSpecialRecordDecl(const clang::RecordDecl *RD);
 

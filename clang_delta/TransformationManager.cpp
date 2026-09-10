@@ -92,7 +92,7 @@ bool TransformationManager::initializeCompilerInstance(std::string &ErrorMsg)
   ClangInstance = new CompilerInstance();
   assert(ClangInstance);
 
-#if LLVM_VERSION_MAJOR >= 20
+#if LLVM_VERSION_MAJOR >= 20 && LLVM_VERSION_MAJOR < 22
   // Get the global virtual file system
   auto VFS = llvm::vfs::getRealFileSystem();
   ClangInstance->createDiagnostics(*VFS);
@@ -178,7 +178,11 @@ bool TransformationManager::initializeCompilerInstance(std::string &ErrorMsg)
   }
 
   ClangInstance->createFileManager();
+#if LLVM_VERSION_MAJOR >= 22
+  ClangInstance->createSourceManager();
+#else
   ClangInstance->createSourceManager(ClangInstance->getFileManager());
+#endif
   ClangInstance->createPreprocessor(TU_Complete);
 
   DiagnosticConsumer &DgClient = ClangInstance->getDiagnosticClient();

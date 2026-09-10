@@ -301,10 +301,12 @@ bool InstantiateTemplateParam::getTypeString(
   Type::TypeClass TC = Ty->getTypeClass();
 
   switch (TC) {
+#if LLVM_VERSION_MAJOR < 22
   case Type::Elaborated: {
     const ElaboratedType *ETy = dyn_cast<ElaboratedType>(Ty);
     return getTypeString(ETy->getNamedType(), Str, ForwardStr);
   }
+#endif
 
   case Type::Typedef: {
     const TypedefType *TdefTy = dyn_cast<TypedefType>(Ty);

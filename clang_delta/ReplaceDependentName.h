@@ -19,7 +19,9 @@ namespace clang {
   class DeclGroupRef;
   class ASTContext;
   class DependentNameTypeLoc;
+#if LLVM_VERSION_MAJOR < 22
   class ElaboratedTypeLoc;
+#endif
 }
 
 class ReplaceDependentNameCollectionVisitor;
@@ -45,12 +47,16 @@ private:
 
   void handleOneDependentNameTypeLoc(const clang::DependentNameTypeLoc &TLoc);
 
+#if LLVM_VERSION_MAJOR < 22
   void handleOneElaboratedTypeLoc(const clang::ElaboratedTypeLoc &TLoc);
+#endif
 
   void rewriteDependentName();
 
+#if LLVM_VERSION_MAJOR < 22
   clang::SourceLocation getElaboratedTypeLocBegin(
     const clang::ElaboratedTypeLoc &TLoc);
+#endif
 
   ReplaceDependentNameCollectionVisitor *CollectionVisitor;
 

@@ -223,7 +223,11 @@ void RemoveBaseClass::copyBaseClassDecls(void)
 
 bool RemoveBaseClass::isTheBaseClass(const CXXBaseSpecifier &Specifier)
 {
+#if LLVM_VERSION_MAJOR >= 22
+  const Type *Ty = Context->getCanonicalTagType(TheBaseClass).getTypePtr();
+#else
   const Type *Ty = TheBaseClass->getTypeForDecl();
+#endif
   return Context->hasSameType(Specifier.getType(), 
                               Ty->getCanonicalTypeInternal());
 }
@@ -276,7 +280,12 @@ void RemoveBaseClass::rewriteOneCtor(const CXXConstructorDecl *Ctor)
       const Type *Ty = (*I)->getBaseClass();
       TransAssert(Ty && "Invalid Base Class Type!");
       if (Context->hasSameType(Ty->getCanonicalTypeInternal(),
+#if LLVM_VERSION_MAJOR >= 22
+            Context->getCanonicalTagType(TheBaseClass).getTypePtr()
+              ->getCanonicalTypeInternal())) {
+#else
             TheBaseClass->getTypeForDecl()->getCanonicalTypeInternal())) {
+#endif
         Init = (*I);
         break;
       }

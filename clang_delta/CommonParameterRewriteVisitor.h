@@ -111,7 +111,11 @@ bool CommonParameterRewriteVisitor<T, Trans>::VisitCallExpr(
                  (DName.getNameKind() == 
                     clang::DeclarationName::CXXOperatorName)) &&
                 "Not an indentifier!");
+#if LLVM_VERSION_MAJOR >= 22
+    if (clang::NestedNameSpecifier NNS = UE->getQualifier()) {
+#else
     if (const clang::NestedNameSpecifier *NNS = UE->getQualifier()) {
+#endif
       if (const clang::DeclContext *Ctx = 
           ConsumerInstance->getDeclContextFromSpecifier(NNS)) {
         DeclContextSet VisitedCtxs; 

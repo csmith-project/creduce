@@ -91,8 +91,10 @@ public:
   bool VisitTemplateSpecializationTypeLoc(
          TemplateSpecializationTypeLoc TSPLoc);
 
+#if LLVM_VERSION_MAJOR < 22
   bool VisitDependentTemplateSpecializationTypeLoc(
          DependentTemplateSpecializationTypeLoc DTSLoc);
+#endif
 
   bool VisitInjectedClassNameTypeLoc(InjectedClassNameTypeLoc TyLoc);
 
@@ -226,9 +228,16 @@ bool RemoveNamespaceRewriteVisitor::VisitUsingDecl(UsingDecl *D)
   // check if this UsingDecl refers to the namespaced being removed
   NestedNameSpecifierLoc QualifierLoc = D->getQualifierLoc();
   TransAssert(QualifierLoc && "Bad QualifierLoc!");
+#if LLVM_VERSION_MAJOR >= 22
+  NestedNameSpecifierLoc PrefixLoc;
+  if (QualifierLoc.getNestedNameSpecifier().getKind() ==
+      NestedNameSpecifier::Kind::Namespace)
+    PrefixLoc = QualifierLoc.getAsNamespaceAndPrefix().Prefix;
+  NestedNameSpecifier NNS = D->getQualifier();
+#else
   NestedNameSpecifierLoc PrefixLoc = QualifierLoc.getPrefix();
-
   const NestedNameSpecifier *NNS = D->getQualifier();
+#endif
   TransAssert(NNS && "Bad NameSpecifier!");
   if (ConsumerInstance->isTheNamespaceSpecifier(NNS) &&
       (!PrefixLoc || ConsumerInstance->isGlobalNamespace(PrefixLoc))) {
@@ -432,6 +441,7 @@ bool RemoveNamespaceRewriteVisitor::VisitTemplateSpecializationTypeLoc(
 // template <class T> struct Derived: public Base<T> {
 //  typename Derived::template Base<double>* p1;
 // };
+#if LLVM_VERSION_MAJOR < 22
 bool RemoveNamespaceRewriteVisitor::VisitDependentTemplateSpecializationTypeLoc(
        DependentTemplateSpecializationTypeLoc DTSLoc)
 {
@@ -472,6 +482,7 @@ bool RemoveNamespaceRewriteVisitor::VisitDependentTemplateSpecializationTypeLoc(
 
   return true;
 }
+#endif
 
 bool RemoveNamespaceRewriteVisitor::VisitInjectedClassNameTypeLoc(
        InjectedClassNameTypeLoc TyLoc)
@@ -492,7 +503,11 @@ bool RemoveNamespaceRewriteVisitor::VisitInjectedClassNameTypeLoc(
 
 bool RemoveNamespaceRewriteVisitor::VisitTypedefTypeLoc(TypedefTypeLoc TyLoc)
 {
+#if LLVM_VERSION_MAJOR >= 22
+  const TypedefNameDecl *D = TyLoc.getDecl();
+#else
   const TypedefNameDecl *D = TyLoc.getTypedefNameDecl();
+#endif
 
   std::string Name;
   if (ConsumerInstance->getNewName(D, Name)) {
@@ -546,16 +561,53 @@ bool RemoveNamespaceRewriteVisitor::TraverseNestedNameSpecifierLoc(
     return true;
 
   SmallVector<NestedNameSpecifierLoc, 8> QualifierLocs;
+#if LLVM_VERSION_MAJOR >= 22
+  for (NestedNameSpecifierLoc Cur = QualifierLoc; Cur; ) {
+    QualifierLocs.push_back(Cur);
+    if (Cur.getNestedNameSpecifier().getKind() ==
+        NestedNameSpecifier::Kind::Namespace)
+      Cur = Cur.getAsNamespaceAndPrefix().Prefix;
+    else if (Cur.getNestedNameSpecifier().getKind() ==
+             NestedNameSpecifier::Kind::Type)
+      Cur = Cur.getAsTypeLoc().getPrefix();
+    else
+      break;
+  }
+#else
   for (; QualifierLoc; QualifierLoc = QualifierLoc.getPrefix())
     QualifierLocs.push_back(QualifierLoc);
+#endif
 
   while (!QualifierLocs.empty()) {
     NestedNameSpecifierLoc Loc = QualifierLocs.pop_back_val();
+#if LLVM_VERSION_MAJOR >= 22
+    NestedNameSpecifier NNS = Loc.getNestedNameSpecifier();
+    NestedNameSpecifier::Kind Kind = NNS.getKind();
+#else
     NestedNameSpecifier *NNS = Loc.getNestedNameSpecifier();
     NestedNameSpecifier::SpecifierKind Kind = NNS->getKind();
+#endif
     const NamespaceDecl *ND = NULL;
 
     switch (Kind) {
+#if LLVM_VERSION_MAJOR >= 22
+      case NestedNameSpecifier::Kind::Namespace: {
+        const NamespaceBaseDecl *NBD = NNS.getAsNamespaceAndPrefix().Namespace;
+        if (const NamespaceAliasDecl *NAD = dyn_cast<NamespaceAliasDecl>(NBD)) {
+          if (!NAD->getQualifier())
+            ND = NAD->getNamespace()->getCanonicalDecl();
+        }
+        else {
+          ND = NBD->getNamespace()->getCanonicalDecl();
+        }
+        break;
+      }
+      case NestedNameSpecifier::Kind::Type:
+        TraverseTypeLoc(Loc.getAsTypeLoc());
+        break;
+      default:
+        break;
+#else
       case NestedNameSpecifier::Namespace: {
         ND = NNS->getAsNamespace()->getCanonicalDecl();
         break;
@@ -574,6 +626,7 @@ bool RemoveNamespaceRewriteVisitor::TraverseNestedNameSpecifierLoc(
         break;
       default:
         break;
+#endif
     }
 
     if (!ND)
@@ -782,7 +835,11 @@ void RemoveNamespace::handleOneUsingShadowDecl(const UsingShadowDecl *UD,
     return;
 
   NestedNameSpecifierLoc QualifierLoc = D->getQualifierLoc();
+#if LLVM_VERSION_MAJOR >= 22
+  NestedNameSpecifier NNS = QualifierLoc.getNestedNameSpecifier();
+#else
   NestedNameSpecifier *NNS = QualifierLoc.getNestedNameSpecifier();
+#endif
 
   // QualifierLoc could be ::foo, whose PrefixLoc is invalid, e.g.,
   // void foo();
@@ -790,7 +847,11 @@ void RemoveNamespace::handleOneUsingShadowDecl(const UsingShadowDecl *UD,
   //   using ::foo;
   //   void bar () { foo(); }
   // }
+#if LLVM_VERSION_MAJOR >= 22
+  if (NNS.getKind() != NestedNameSpecifier::Kind::Global) {
+#else
   if (NNS->getKind() != NestedNameSpecifier::Global) {
+#endif
     // NestedNameSpecifierLoc PrefixLoc = QualifierLoc.getPrefix();
     RewriteHelper->getQualifierAsString(QualifierLoc, NewName);
   }
@@ -1112,11 +1173,39 @@ bool RemoveNamespace::getNewNameByName(const std::string &Name,
 
 bool RemoveNamespace::isGlobalNamespace(NestedNameSpecifierLoc Loc)
 {
+#if LLVM_VERSION_MAJOR >= 22
+  return (Loc.getNestedNameSpecifier().getKind() ==
+          NestedNameSpecifier::Kind::Global);
+#else
   NestedNameSpecifier *NNS = Loc.getNestedNameSpecifier();
   return (NNS->getKind() == NestedNameSpecifier::Global);
+#endif
 }
 
-bool RemoveNamespace::isTheNamespaceSpecifier(const NestedNameSpecifier *NNS)
+bool RemoveNamespace::isTheNamespaceSpecifier(
+#if LLVM_VERSION_MAJOR >= 22
+        NestedNameSpecifier NNS)
+{
+  switch (NNS.getKind()) {
+  case NestedNameSpecifier::Kind::Namespace: {
+    const NamespaceBaseDecl *NBD = NNS.getAsNamespaceAndPrefix().Namespace;
+    if (const NamespaceAliasDecl *NAD = dyn_cast<NamespaceAliasDecl>(NBD)) {
+      // we remove the namealias only when it doesn't have nestedspecifier
+      if (NAD->getQualifier())
+        return false;
+      return (NAD->getNamespace()->getCanonicalDecl() == TheNamespaceDecl);
+    }
+    return (NBD->getNamespace()->getCanonicalDecl() == TheNamespaceDecl);
+  }
+
+  default:
+    return false;
+  }
+  TransAssert(0 && "Unreachable code!");
+  return false;
+}
+#else
+        const NestedNameSpecifier *NNS)
 {
   NestedNameSpecifier::SpecifierKind Kind = NNS->getKind();
   switch (Kind) {
@@ -1142,6 +1231,7 @@ bool RemoveNamespace::isTheNamespaceSpecifier(const NestedNameSpecifier *NNS)
   TransAssert(0 && "Unreachable code!");
   return false;
 }
+#endif
 
 bool RemoveNamespace::isSuffix(std::string &Name, std::string &SpecifierName)
 {

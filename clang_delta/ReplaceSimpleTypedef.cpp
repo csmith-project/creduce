@@ -58,7 +58,9 @@ public:
 
   bool VisitTypedefTypeLoc(TypedefTypeLoc Loc);
 
+#if LLVM_VERSION_MAJOR < 22
   bool VisitElaboratedTypeLoc(ElaboratedTypeLoc Loc);
+#endif
 
 private:
   ReplaceSimpleTypedef *ConsumerInstance;
@@ -103,6 +105,7 @@ bool ReplaceSimpleTypedefRewriteVisitor::VisitTypedefTypeLoc(TypedefTypeLoc Loc)
 // };
 // S::Int g;
 // where S::Int is referred as an ElaboratedType
+#if LLVM_VERSION_MAJOR < 22
 bool ReplaceSimpleTypedefRewriteVisitor::VisitElaboratedTypeLoc(
        ElaboratedTypeLoc Loc)
 {
@@ -125,6 +128,7 @@ bool ReplaceSimpleTypedefRewriteVisitor::VisitElaboratedTypeLoc(
   }
   return true;
 }
+#endif
 
 void ReplaceSimpleTypedef::Initialize(ASTContext &context) 
 {

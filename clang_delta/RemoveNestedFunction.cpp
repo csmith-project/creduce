@@ -280,7 +280,11 @@ void RemoveNestedFunction::getNewTmpVariableStr(ASTContext &ASTCtx,
                  (DName.getNameKind() == DeclarationName::CXXOperatorName)) &&
                 "Not an indentifier!");
     const FunctionDecl *FD = NULL;
+#if LLVM_VERSION_MAJOR >= 22
+    if (NestedNameSpecifier NNS = UE->getQualifier()) {
+#else
     if (const NestedNameSpecifier *NNS = UE->getQualifier()) {
+#endif
       if (const DeclContext *Ctx = getDeclContextFromSpecifier(NNS)) {
         DeclContextSet VisitedCtxs;
         FD = lookupFunctionDecl(DName, Ctx, VisitedCtxs);
