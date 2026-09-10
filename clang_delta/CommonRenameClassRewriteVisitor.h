@@ -54,8 +54,10 @@ public:
 
   bool TraverseTemplateArgumentLoc(const TemplateArgumentLoc &ArgLoc);
 
+#if LLVM_VERSION_MAJOR < 22
   bool VisitDependentTemplateSpecializationTypeLoc(
          DependentTemplateSpecializationTypeLoc DTSLoc);
+#endif
 
   bool VisitClassTemplateSpecializationDecl(
          ClassTemplateSpecializationDecl *TSD);
@@ -301,6 +303,7 @@ bool CommonRenameClassRewriteVisitor<T>::VisitRecordTypeLoc(RecordTypeLoc RTLoc)
   return true;
 }
 
+#if LLVM_VERSION_MAJOR < 22
 template<typename T> bool CommonRenameClassRewriteVisitor<T>::
   VisitDependentTemplateSpecializationTypeLoc(
     DependentTemplateSpecializationTypeLoc DTSLoc)
@@ -310,7 +313,11 @@ template<typename T> bool CommonRenameClassRewriteVisitor<T>::
     dyn_cast<DependentTemplateSpecializationType>(Ty);
   TransAssert(DTST && "Bad DependentTemplateSpecializationType!");
 
+#if LLVM_VERSION_MAJOR >= 21
+  const IdentifierInfo *IdInfo = DTST->getDependentTemplateName().getName().getIdentifier();
+#else
   const IdentifierInfo *IdInfo = DTST->getIdentifier();
+#endif
   std::string IdName = IdInfo->getName().str();
   std::string Name;
   if (getNewNameByName(IdName, Name)) {
@@ -320,6 +327,7 @@ template<typename T> bool CommonRenameClassRewriteVisitor<T>::
 
   return true;
 }
+#endif
 
 template<typename T>
 void CommonRenameClassRewriteVisitor<T>::renameTemplateName(

@@ -95,7 +95,7 @@ void Transformation::Initialize(ASTContext &context)
 void Transformation::outputTransformedSource(llvm::raw_ostream &OutStream)
 {
   FileID MainFileID = SrcManager->getMainFileID();
-  const RewriteBuffer *RWBuf = TheRewriter.getRewriteBufferFor(MainFileID);
+  const llvm::RewriteBuffer *RWBuf = TheRewriter.getRewriteBufferFor(MainFileID);
 
   // RWBuf is non-empty upon any rewrites
   TransAssert(RWBuf && "Empty RewriteBuffer!");
@@ -565,7 +565,11 @@ const FunctionDecl *Transformation::lookupFunctionDeclFromCtx(
 
     if (const UnresolvedUsingValueDecl *UUD =
         dyn_cast<UnresolvedUsingValueDecl>(*I)) {
+#if LLVM_VERSION_MAJOR >= 22
+      const NestedNameSpecifier NNS = UUD->getQualifier();
+#else
       const NestedNameSpecifier *NNS = UUD->getQualifier();
+#endif
       const DeclContext *Ctx = getDeclContextFromSpecifier(NNS);
       if (!Ctx)
         continue;
@@ -622,6 +626,41 @@ const FunctionDecl *Transformation::lookupFunctionDecl(
 }
 
 const DeclContext *Transformation::getDeclContextFromSpecifier(
+#if LLVM_VERSION_MAJOR >= 22
+        NestedNameSpecifier NNS)
+{
+  switch (NNS.getKind()) {
+    case NestedNameSpecifier::Kind::Namespace: {
+      return NNS.getAsNamespaceAndPrefix().Namespace->getNamespace()
+               ->getCanonicalDecl();
+    }
+    case NestedNameSpecifier::Kind::Type: {
+      const Type *Ty = NNS.getAsType();
+      if (const RecordType *RT = Ty->getAs<RecordType>())
+        return RT->getDecl();
+      if (const TypedefType *TT = Ty->getAs<TypedefType>()) {
+        const TypedefNameDecl *TypeDecl = TT->getDecl();
+        const Type *UnderlyingTy = TypeDecl->getUnderlyingType().getTypePtr();
+        if (const RecordType *RT = UnderlyingTy->getAs<RecordType>())
+          return RT->getDecl();
+        if (const TemplateSpecializationType *TST =
+            UnderlyingTy->getAs<TemplateSpecializationType>()) {
+          return getBaseDeclFromTemplateSpecializationType(TST);
+        }
+      }
+      if (const TemplateSpecializationType *TST =
+          Ty->getAs<TemplateSpecializationType>()) {
+        return getBaseDeclFromTemplateSpecializationType(TST);
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return NULL;
+}
+#else
+const DeclContext *Transformation::getDeclContextFromSpecifier(
         const NestedNameSpecifier *NNS)
 {
   for (; NNS; NNS = NNS->getPrefix()) {
@@ -635,8 +674,10 @@ const DeclContext *Transformation::getDeclContextFromSpecifier(
         const NamespaceAliasDecl *NAD = NNS->getAsNamespaceAlias();
         return NAD->getNamespace()->getCanonicalDecl();
       }
-      case NestedNameSpecifier::TypeSpec: // Fall-through
-      case NestedNameSpecifier::TypeSpecWithTemplate: {
+#if LLVM_VERSION_MAJOR < 21
+      case NestedNameSpecifier::TypeSpecWithTemplate: // Fall-through
+#endif
+      case NestedNameSpecifier::TypeSpec: {
         const Type *Ty = NNS->getAsType();
         if (const RecordType *RT = Ty->getAs<RecordType>())
           return RT->getDecl();
@@ -658,6 +699,7 @@ const DeclContext *Transformation::getDeclContextFromSpecifier(
   }
   return NULL;
 }
+#endif
 
 bool Transformation::isSpecialRecordDecl(const RecordDecl *RD)
 {
@@ -703,6 +745,7 @@ const CXXRecordDecl *Transformation::getBaseDeclFromType(const Type *Ty)
     return getBaseDeclFromTemplateSpecializationType(TSTy);
   }
 
+#if LLVM_VERSION_MAJOR < 22
   case Type::DependentTemplateSpecialization: {
     return NULL;
   }
@@ -712,6 +755,7 @@ const CXXRecordDecl *Transformation::getBaseDeclFromType(const Type *Ty)
     const Type *NamedT = ETy->getNamedType().getTypePtr();
     return getBaseDeclFromType(NamedT);
   }
+#endif
 
   case Type::Paren: {
     const ParenType *PT = dyn_cast<ParenType>(Ty);
@@ -887,12 +931,21 @@ bool Transformation::replaceDependentNameString(const Type *Ty,
   const IdentifierInfo *IdInfo = DNT->getIdentifier();
   if (!IdInfo)
     return false;
+#if LLVM_VERSION_MAJOR >= 22
+  NestedNameSpecifier Specifier = DNT->getQualifier();
+  if (!Specifier)
+    return false;
+  if (Specifier.getKind() != NestedNameSpecifier::Kind::Type)
+    return false;
+  const Type *DependentTy = Specifier.getAsType();
+#else
   const NestedNameSpecifier *Specifier = DNT->getQualifier();
   if (!Specifier)
     return false;
   const Type *DependentTy = Specifier->getAsType();
   if (!DependentTy)
     return false;
+#endif
 
   const TemplateTypeParmType *ParmTy =
     DependentTy->getAs<TemplateTypeParmType>();
@@ -982,12 +1035,21 @@ bool Transformation::getDependentNameTypeString(
   const IdentifierInfo *IdInfo = DNT->getIdentifier();
   if (!IdInfo)
     return false;
+#if LLVM_VERSION_MAJOR >= 22
+  NestedNameSpecifier Specifier = DNT->getQualifier();
+  if (!Specifier)
+    return false;
+  if (Specifier.getKind() != NestedNameSpecifier::Kind::Type)
+    return false;
+  const Type *Ty = Specifier.getAsType();
+#else
   const NestedNameSpecifier *Specifier = DNT->getQualifier();
   if (!Specifier)
     return false;
   const Type *Ty = Specifier->getAsType();
   if (!Ty)
     return false;
+#endif
   const CXXRecordDecl *Base = getBaseDeclFromType(Ty);
   if (!Base)
     return false;
@@ -1018,10 +1080,12 @@ bool Transformation::getTypeString(const QualType &QT,
     return getTypeString(TP->getReplacementType(), Str, Typename);
   }
 
+#if LLVM_VERSION_MAJOR < 22
   case Type::Elaborated: {
     const ElaboratedType *ETy = dyn_cast<ElaboratedType>(Ty);
     return getTypeString(ETy->getNamedType(), Str, Typename);
   }
+#endif
 
   case Type::Typedef: {
     const TypedefType *TdefTy = dyn_cast<TypedefType>(Ty);

@@ -144,8 +144,12 @@ private:
           const clang::DeclContext *Ctx);
 
   const clang::FunctionDecl *getFunctionDeclFromSpecifier(
-          const clang::DeclarationName &Name, 
+          const clang::DeclarationName &Name,
+#if LLVM_VERSION_MAJOR >= 22
+          clang::NestedNameSpecifier NNS);
+#else
           const clang::NestedNameSpecifier *NNS);
+#endif
 
   void addOneReferencedFunction(const clang::FunctionDecl *FD);
 

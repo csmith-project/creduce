@@ -117,7 +117,12 @@ private:
 
   bool isGlobalNamespace(clang::NestedNameSpecifierLoc Loc);
 
-  bool isTheNamespaceSpecifier(const clang::NestedNameSpecifier *NNS);
+  bool isTheNamespaceSpecifier(
+#if LLVM_VERSION_MAJOR >= 22
+        clang::NestedNameSpecifier NNS);
+#else
+        const clang::NestedNameSpecifier *NNS);
+#endif
 
   void removeLastNamespaceFromUsingDecl(const clang::UsingDirectiveDecl *D,
                                         const clang::NamespaceDecl *ND);

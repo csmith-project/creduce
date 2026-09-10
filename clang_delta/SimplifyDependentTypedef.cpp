@@ -199,9 +199,14 @@ void SimplifyDependentTypedef::handleOneTypedefDecl(const TypedefDecl *D)
   const Type *Ty = QT.getTypePtr();
   Type::TypeClass TC = Ty->getTypeClass();
   if ((TC != Type::DependentName) &&
+#if LLVM_VERSION_MAJOR < 22
       (TC != Type::DependentTemplateSpecialization) &&
-      (TC != Type::TemplateSpecialization) &&
-      (TC != Type::Elaborated))
+#endif
+      (TC != Type::TemplateSpecialization)
+#if LLVM_VERSION_MAJOR < 22
+      && (TC != Type::Elaborated)
+#endif
+     )
     return;
 
   TemplateTypeParmTypeVisitor->setTypeSet(&TypeSet);
